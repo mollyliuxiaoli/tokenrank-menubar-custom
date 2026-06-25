@@ -1223,9 +1223,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if let me = snapshot?.remote?.me {
-            let quota = snapshot?.codexQuota?.primary.map { " · 5h \(Int($0.remainingPercent.rounded()))%" } ?? ""
-            button.title = "Token #\(me.rank) \(formatCount(me.score))\(quota)"
-            button.toolTip = "生财今日排名 #\(me.rank) · \(formatCount(me.score)) tokens\(quota)"
+            button.title = "#\(me.rank) \(formatCount(me.score))"
+            button.toolTip = "生财今日排名 #\(me.rank) · \(formatCount(me.score)) tokens"
         } else if let local = snapshot?.local, local.total > 0 {
             let quota = snapshot?.codexQuota?.primary.map { " · 5h \(Int($0.remainingPercent.rounded()))%" } ?? ""
             button.title = "Token 本机 \(formatCount(local.total))\(quota)"
