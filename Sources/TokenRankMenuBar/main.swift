@@ -748,6 +748,7 @@ final class DashboardPanelView: NSView {
     private var liveRefreshMessage: String?
     private weak var refreshButton: NSButton?
     private let onRefresh: (@escaping (Bool) -> Void) -> Void
+    private let onOpenLeaderboard: () -> Void
     private let onOpenConfig: () -> Void
     private let onQuit: () -> Void
 
@@ -757,6 +758,7 @@ final class DashboardPanelView: NSView {
         isRefreshing: Bool,
         refreshMessage: String?,
         onRefresh: @escaping (@escaping (Bool) -> Void) -> Void,
+        onOpenLeaderboard: @escaping () -> Void,
         onOpenConfig: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -765,6 +767,7 @@ final class DashboardPanelView: NSView {
         self.isRefreshing = isRefreshing
         self.refreshMessage = refreshMessage
         self.onRefresh = onRefresh
+        self.onOpenLeaderboard = onOpenLeaderboard
         self.onOpenConfig = onOpenConfig
         self.onQuit = onQuit
         super.init(frame: NSRect(x: 0, y: 0, width: 390, height: 500))
@@ -959,12 +962,13 @@ final class DashboardPanelView: NSView {
     private func addActionButtons() {
         let actions: [(String, Selector)] = [
             (refreshButtonTitle, #selector(refreshTapped)),
+            ("排行榜", #selector(leaderboardTapped)),
             ("配置", #selector(configTapped)),
             ("退出", #selector(quitTapped))
         ]
         let startX: CGFloat = 18
         let buttonY = bounds.height - 38
-        let width: CGFloat = 108
+        let width: CGFloat = 80
         let gap: CGFloat = 8
 
         for (index, action) in actions.enumerated() {
@@ -1010,6 +1014,10 @@ final class DashboardPanelView: NSView {
 
     @objc private func configTapped() {
         onOpenConfig()
+    }
+
+    @objc private func leaderboardTapped() {
+        onOpenLeaderboard()
     }
 
     @objc private func quitTapped() {
@@ -1248,6 +1256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isRefreshing: isRefreshing,
             refreshMessage: refreshMessage,
             onRefresh: { [weak self] completion in self?.refresh(showFeedback: true, completion: completion) },
+            onOpenLeaderboard: { [weak self] in self?.openLeaderboard() },
             onOpenConfig: { [weak self] in self?.openConfig() },
             onQuit: { [weak self] in self?.quit() }
         )
@@ -1292,6 +1301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func refreshAction() {
         refresh(showFeedback: true)
+    }
+
+    @objc private func openLeaderboard() {
+        NSWorkspace.shared.open(URL(string: "https://scys.com/tokenrank")!)
     }
 
     @objc private func openConfig() {
