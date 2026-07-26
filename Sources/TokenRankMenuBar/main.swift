@@ -868,14 +868,14 @@ final class DashboardPanelView: NSView {
             drawText("#\(me.rank)", x: 120, y: y - 4, font: .boldSystemFont(ofSize: 20), color: primaryText, alignment: .right, width: 72)
             drawText(formatCount(me.score), x: 220, y: y, font: .boldSystemFont(ofSize: 14), color: accentGreen, alignment: .right, width: 140)
             drawText("生财账号：\(me.name)", x: 18, y: y + 24, font: .systemFont(ofSize: 11), color: secondaryText, width: 220)
-            if let remote = snapshot?.remote, let percent = rankPercentText(rank: me.rank, totalMembers: remote.totalMembers) {
-                drawText("用量百分比：\(percent)", x: 216, y: y + 24, font: .systemFont(ofSize: 11, weight: .medium), color: accentGreen, alignment: .right, width: 144)
+            if let codexPercent = codexQuotaPercentText(snapshot?.codexQuota) {
+                drawText("Codex 用量：\(codexPercent)", x: 216, y: y + 24, font: .systemFont(ofSize: 11, weight: .medium), color: accentGreen, alignment: .right, width: 144)
             }
             if let cost = me.cost {
                 drawText("估算成本：$\(formatCost(cost))", x: 18, y: y + 44, font: .systemFont(ofSize: 11), color: secondaryText)
             }
-            if let remote = snapshot?.remote, let detail = rankPercentDetail(rank: me.rank, totalMembers: remote.totalMembers) {
-                drawText(detail, x: 142, y: y + 44, font: .systemFont(ofSize: 11), color: secondaryText, alignment: .right, width: 220)
+            if let codexDetail = codexQuotaDetailText(snapshot?.codexQuota) {
+                drawText(codexDetail, x: 142, y: y + 44, font: .systemFont(ofSize: 11), color: secondaryText, alignment: .right, width: 220)
             }
         } else if snapshot?.remote?.userId != nil {
             drawText("生财排名", x: 18, y: y, font: .boldSystemFont(ofSize: 13), color: .white)
@@ -1246,10 +1246,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if let me = snapshot?.remote?.me {
-            let percent = rankPercentText(rank: me.rank, totalMembers: snapshot?.remote?.totalMembers).map { " · \($0)" } ?? ""
-            let detail = rankPercentDetail(rank: me.rank, totalMembers: snapshot?.remote?.totalMembers).map { " · \($0)" } ?? ""
-            button.title = "#\(me.rank) \(formatCount(me.score))\(percent)"
-            button.toolTip = "生财今日排名 #\(me.rank) · \(formatCount(me.score)) tokens\(detail)"
+            let codexPercent = codexQuotaPercentText(snapshot?.codexQuota).map { " · Codex \($0)" } ?? ""
+            let codexDetail = codexQuotaDetailText(snapshot?.codexQuota).map { " · \($0)" } ?? ""
+            button.title = "#\(me.rank) \(formatCount(me.score))\(codexPercent)"
+            button.toolTip = "生财今日排名 #\(me.rank) · \(formatCount(me.score)) tokens\(codexDetail)"
         } else if let local = snapshot?.local, local.total > 0 {
             let quota = snapshot?.codexQuota?.primary.map { " · 5h \(Int($0.remainingPercent.rounded()))%" } ?? ""
             button.title = "Token 本机 \(formatCount(local.total))\(quota)"
@@ -1497,22 +1497,21 @@ private func formatCost(_ value: Double) -> String {
     return String(format: "%.2f", value)
 }
 
-private func rankPercentText(rank: Int, totalMembers: Int?) -> String? {
-    guard let totalMembers, totalMembers > 0, rank > 0 else {
+private func codexQuotaPercentText(_ quota: CodexQuotaSnapshot?) -> String? {
+    guard let primary = quota?.primary else {
         return nil
     }
 
-    let topPercent = min(100, max(0, Double(rank) / Double(totalMembers) * 100))
-    return "前 \(trimmed(topPercent, digits: topPercent < 10 ? 1 : 1))%"
+    return "\(Int(primary.remainingPercent.rounded()))%"
 }
 
-private func rankPercentDetail(rank: Int, totalMembers: Int?) -> String? {
-    guard let totalMembers, totalMembers > 0, rank > 0 else {
+private func codexQuotaDetailText(_ quota: CodexQuotaSnapshot?) -> String? {
+    guard let primary = quota?.primary else {
         return nil
     }
 
-    let beatenPercent = min(100, max(0, Double(max(totalMembers - rank, 0)) / Double(totalMembers) * 100))
-    return "超过 \(trimmed(beatenPercent, digits: 1))% 用户"
+    let range = quotaWindowRangeText(primary)
+    return range == "-" ? "\(primary.label) 剩余 \(Int(primary.remainingPercent.rounded()))%" : "\(primary.label) 剩余 \(Int(primary.remainingPercent.rounded()))% · \(range)"
 }
 
 private func usageItems(from dictionary: [String: Double]) -> [UsageItem] {
