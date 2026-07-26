@@ -962,7 +962,7 @@ final class DashboardPanelView: NSView {
     private func addActionButtons() {
         let actions: [(String, Selector)] = [
             (refreshButtonTitle, #selector(refreshTapped)),
-            ("排行榜", #selector(leaderboardTapped)),
+            ("生财排名", #selector(leaderboardTapped)),
             ("配置", #selector(configTapped)),
             ("退出", #selector(quitTapped))
         ]
@@ -1304,7 +1304,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openLeaderboard() {
-        NSWorkspace.shared.open(URL(string: "https://scys.com/tokenrank")!)
+        let urlString: String
+        if let userId = config.userId {
+            urlString = "https://scys.com/tokenrank/u/\(userId)"
+        } else {
+            urlString = "https://scys.com/tokenrank"
+        }
+
+        NSWorkspace.shared.open(URL(string: urlString)!)
     }
 
     @objc private func openConfig() {
