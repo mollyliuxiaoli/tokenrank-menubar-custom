@@ -8,6 +8,10 @@ struct UsageRow: Decodable {
     let normalized: Double
 }
 
+struct OpenTokenPreviewResponse: Decodable {
+    let rows: [UsageRow]
+}
+
 struct UsageItem {
     let name: String
     let total: Double
@@ -187,10 +191,20 @@ enum OpenTokenReader {
     static func readToday() throws -> UsageSummary {
         let date = localDateKey()
         let data = try runOpenToken(arguments: ["preview", "--json", "--since", date])
-        let rows = try JSONDecoder().decode([UsageRow].self, from: data)
+        let rows = try decodePreviewRows(from: data)
             .filter { $0.date == date && $0.normalized > 0 }
 
         return UsageSummary(date: date, rows: rows)
+    }
+
+    private static func decodePreviewRows(from data: Data) throws -> [UsageRow] {
+        let decoder = JSONDecoder()
+
+        if let rows = try? decoder.decode([UsageRow].self, from: data) {
+            return rows
+        }
+
+        return try decoder.decode(OpenTokenPreviewResponse.self, from: data).rows
     }
 
     private static func runOpenToken(arguments: [String]) throws -> Data {
@@ -1292,10 +1306,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
 
                     group.wait()
-
-                    if local == nil && remote == nil && codexQuota == nil {
-                        _ = try OpenTokenReader.readToday()
-                    }
 
                 return Snapshot(local: local, remote: remote, codexQuota: codexQuota)
             }
