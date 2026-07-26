@@ -6,6 +6,30 @@ struct UsageRow: Decodable {
     let tool: String
     let model: String?
     let normalized: Double
+    let input: Double?
+    let output: Double?
+    let cacheRead: Double?
+    let cacheWrite: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case tool
+        case model
+        case normalized
+        case input
+        case output
+        case cacheRead = "cache_read"
+        case cacheWrite = "cache_write"
+    }
+
+    var totalTokens: Double {
+        let inputTokens = input ?? 0
+        let outputTokens = output ?? 0
+        let cacheReadTokens = cacheRead ?? 0
+        let cacheWriteTokens = cacheWrite ?? 0
+        let rawTotal = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens
+        return rawTotal > 0 ? rawTotal : normalized
+    }
 }
 
 struct OpenTokenPreviewResponse: Decodable {
@@ -22,7 +46,7 @@ struct UsageSummary {
     let rows: [UsageRow]
 
     var total: Double {
-        rows.reduce(0) { $0 + $1.normalized }
+        rows.reduce(0) { $0 + $1.totalTokens }
     }
 
     var tools: [UsageItem] {
@@ -39,8 +63,8 @@ struct UsageSummary {
     private func grouped(_ key: (UsageRow) -> String) -> [UsageItem] {
         var totals: [String: Double] = [:]
 
-        for row in rows where row.normalized > 0 {
-            totals[key(row), default: 0] += row.normalized
+        for row in rows where row.totalTokens > 0 {
+            totals[key(row), default: 0] += row.totalTokens
         }
 
         return totals
@@ -192,7 +216,7 @@ enum OpenTokenReader {
         let date = localDateKey()
         let data = try runOpenToken(arguments: ["preview", "--json", "--since", date])
         let rows = try decodePreviewRows(from: data)
-            .filter { $0.date == date && $0.normalized > 0 }
+            .filter { $0.date == date && $0.totalTokens > 0 }
 
         return UsageSummary(date: date, rows: rows)
     }
