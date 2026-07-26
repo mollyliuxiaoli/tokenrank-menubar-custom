@@ -250,7 +250,7 @@ enum OpenTokenReader {
 
         try process.run()
 
-        let deadline = Date().addingTimeInterval(8)
+        let deadline = Date().addingTimeInterval(30)
         while process.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.05)
         }
