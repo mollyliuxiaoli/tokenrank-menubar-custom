@@ -170,6 +170,10 @@ enum ConfigStore {
         "\(NSHomeDirectory())/.tokenrank-menubar/config.json"
     }
 
+    static var codexQuotaCachePath: String {
+        "\(NSHomeDirectory())/.tokenrank-menubar/codex-quota-cache.json"
+    }
+
     static func read() -> AppConfig {
         guard let data = FileManager.default.contents(atPath: path) else {
             return AppConfig(userId: nil, refreshSeconds: nil)
@@ -354,8 +358,13 @@ enum RemoteRankReader {
 
 enum CodexQuotaReader {
     static func readLatest() -> CodexQuotaSnapshot? {
-        if let api = readOAuthUsage() {
-            return api
+        if readAuthFile() != nil {
+            if let api = readOAuthUsage() {
+                writeCache(api)
+                return api
+            }
+
+            return readCachedQuota()
         }
 
         if let configured = readConfiguredQuota() {
@@ -392,8 +401,7 @@ enum CodexQuotaReader {
         }
 
         let urls = [
-            "https://chatgpt.com/backend-api/wham/usage",
-            "https://chatgpt.com/api/codex/usage"
+            "https://chatgpt.com/backend-api/wham/usage"
         ].compactMap(URL.init(string:))
 
         for url in urls {
@@ -415,12 +423,13 @@ enum CodexQuotaReader {
 
             let updatedAt = Date()
 
+            let windows = normalizedAPIWindows(response.rateLimit)
             return CodexQuotaSnapshot(
                 planType: response.planType,
-                primary: apiWindow(response.rateLimit?.primaryWindow),
-                secondary: apiWindow(response.rateLimit?.secondaryWindow),
+                primary: windows.primary,
+                secondary: windows.secondary,
                 updatedAt: updatedAt,
-                source: "Codex API",
+                source: "Codex",
                 isFresh: true
             )
         }
@@ -484,6 +493,106 @@ enum CodexQuotaReader {
             remainingPercent: remaining,
             windowMinutes: windowMinutes,
             resetsAt: Date(timeIntervalSince1970: value.resetAt)
+        )
+    }
+
+    private static func normalizedAPIWindows(_ rateLimit: CodexUsageAPIResponse.RateLimit?) -> (primary: CodexQuotaWindow?, secondary: CodexQuotaWindow?) {
+        let windows = [
+            apiWindow(rateLimit?.primaryWindow),
+            apiWindow(rateLimit?.secondaryWindow)
+        ].compactMap { $0 }
+
+        let short = windows
+            .filter { $0.windowMinutes <= 6 * 60 }
+            .sorted { $0.windowMinutes < $1.windowMinutes }
+            .first
+        let weekly = windows
+            .filter { $0.windowMinutes >= 6 * 24 * 60 }
+            .sorted { $0.windowMinutes > $1.windowMinutes }
+            .first
+
+        if let short {
+            return (short, weekly)
+        }
+
+        if let weekly {
+            return (weekly, nil)
+        }
+
+        return (windows.first, windows.dropFirst().first)
+    }
+
+    private static func writeCache(_ snapshot: CodexQuotaSnapshot) {
+        var object: [String: Any] = [
+            "updatedAt": isoDateFormatter.string(from: snapshot.updatedAt ?? Date())
+        ]
+        if let planType = snapshot.planType {
+            object["planType"] = planType
+        }
+        if let primary = cacheWindow(snapshot.primary) {
+            object["primary"] = primary
+        }
+        if let secondary = cacheWindow(snapshot.secondary) {
+            object["secondary"] = secondary
+        }
+
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else {
+            return
+        }
+
+        let url = URL(fileURLWithPath: ConfigStore.codexQuotaCachePath)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url)
+    }
+
+    private static func readCachedQuota() -> CodexQuotaSnapshot? {
+        guard let data = FileManager.default.contents(atPath: ConfigStore.codexQuotaCachePath),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let updatedAt = parseISODate(object["updatedAt"] as? String),
+              Date().timeIntervalSince(updatedAt) < 2 * 60 * 60 else {
+            return nil
+        }
+
+        return CodexQuotaSnapshot(
+            planType: object["planType"] as? String,
+            primary: cachedWindow(object["primary"] as? [String: Any]),
+            secondary: cachedWindow(object["secondary"] as? [String: Any]),
+            updatedAt: updatedAt,
+            source: "Codex 缓存",
+            isFresh: true
+        )
+    }
+
+    private static func cacheWindow(_ window: CodexQuotaWindow?) -> [String: Any]? {
+        guard let window else {
+            return nil
+        }
+
+        var object: [String: Any] = [
+            "label": window.label,
+            "remainingPercent": window.remainingPercent,
+            "windowMinutes": window.windowMinutes
+        ]
+        if let resetsAt = window.resetsAt {
+            object["resetsAt"] = isoDateFormatter.string(from: resetsAt)
+        }
+        return object
+    }
+
+    private static func cachedWindow(_ value: [String: Any]?) -> CodexQuotaWindow? {
+        guard let value,
+              let label = value["label"] as? String,
+              let remainingPercent = number(value["remainingPercent"]),
+              let windowMinutes = number(value["windowMinutes"]) else {
+            return nil
+        }
+
+        return CodexQuotaWindow(
+            label: label,
+            remainingPercent: max(0, min(100, remainingPercent)),
+            windowMinutes: windowMinutes,
+            resetsAt: parseISODate(value["resetsAt"] as? String)
         )
     }
 
@@ -838,9 +947,11 @@ final class DashboardPanelView: NSView {
         }
 
         drawText(planLabel(quota.planType), x: 332, y: 14, font: .boldSystemFont(ofSize: 12), color: accentGreen, alignment: .right, width: 38)
-        drawGauge(percent: quota.primary?.remainingPercent ?? 0, subtitle: "5 小时剩余")
-        drawQuotaRow(y: 56, label: "5 小时", value: percentText(quota.primary), detail: quotaWindowRangeText(quota.primary))
-        drawQuotaRow(y: 90, label: "1 周", value: percentText(quota.secondary), detail: quotaWindowRangeText(quota.secondary))
+        let primaryLabel = quota.primary?.label ?? "额度"
+        let secondaryLabel = quota.secondary?.label ?? "1 周"
+        drawGauge(percent: quota.primary?.remainingPercent ?? 0, subtitle: "\(primaryLabel)剩余")
+        drawQuotaRow(y: 56, label: primaryLabel, value: percentText(quota.primary), detail: quotaWindowRangeText(quota.primary))
+        drawQuotaRow(y: 90, label: secondaryLabel, value: percentText(quota.secondary), detail: quotaWindowRangeText(quota.secondary))
         drawQuotaRow(y: 124, label: "来源", value: quota.source, detail: quota.updatedAt.map { timeFormatter.string(from: $0) } ?? "")
     }
 
